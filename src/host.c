@@ -52,17 +52,20 @@ static int sendAll(int fd, const void *b, size_t n) { const char *p = b; while (
 static void reply(int fd, const char *code, const char *type, const void *b, size_t n) { char h[256]; int k = snprintf(h, sizeof h, "HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nCache-Control: no-store\r\n\r\n", code, type, n); if (!sendAll(fd, h, k)) sendAll(fd, b, n); }
 // ---- recording for demo videos: every refresh as [8-byte time][new picture?][2 bytes buttons]
 //      [2 bytes count][that many 16-bit 48 kHz samples][picture if new], and the page's marks in FILE.marks ----
-static const char *recPath; static FILE *recFile, *recMarks; static atomic_int recOn, recDone; static long recTicks; static pthread_mutex_t recm = PTHREAD_MUTEX_INITIALIZER;
+static const char *recPath; static FILE *recFile, *recMarks; static atomic_int recOn, recDone, recNew; static long recTicks; static pthread_mutex_t recm = PTHREAD_MUTEX_INITIALIZER;
 static FILE *recOpen(const char *ext) { char p[600]; snprintf(p, sizeof p, "%s%s", recPath, ext); FILE *f = fopen(p, "wb"); if (!f) DIE("cannot write %s\n", p); return f; }
 static void recordTick(const int16_t *snd, int count) {
-    static unsigned seq; if (recDone && recFile) { fclose(recFile); recFile = NULL; printf("recorded %ld refreshes to %s\n", recTicks, recPath); }
+    static unsigned seq; if (recNew) { if (recFile) fclose(recFile); recFile = NULL; recTicks = 0; recNew = 0; } // another take replaces the last
+    if (recDone && recFile) { fclose(recFile); recFile = NULL; printf("recorded %ld refreshes to %s\n", recTicks, recPath); }
     if (!recPath || !recOn || recDone) return;
     double t = now(); uint8_t h[3] = {!recFile || seq != scrSeq, keys & 255, keys >> 8}; if (!recFile) recFile = recOpen("");
     fwrite(&t, 8, 1, recFile); fwrite(h, 3, 1, recFile); uint16_t c = count; fwrite(&c, 2, 1, recFile); fwrite(snd, 2, count, recFile); if (h[0]) for (int i = 0; i < W * H; i++) fwrite(scr + i * 4, 3, 1, recFile); seq = scrSeq; recTicks++;
 }
 static void recordMark(const char *k) {
-    double t = now(); pthread_mutex_lock(&recm); if (!recMarks) recMarks = recOpen(".marks"); fprintf(recMarks, "%.4f %s\n", t, k); fflush(recMarks);
-    if (!strcmp(k, "on")) recOn = 1; if (!strcmp(k, "done")) recDone = 1; if (!strncmp(k, "fail", 4)) printf("recording: %s\n", k); pthread_mutex_unlock(&recm);
+    if (!strncmp(k, "note ", 5)) { printf("page: %s\n", k + 5); return; }
+    double t = now(); pthread_mutex_lock(&recm); if (!strcmp(k, "on")) { if (recMarks) fclose(recMarks); recMarks = NULL; recDone = 0; recNew = 1; }
+    if (!recMarks) recMarks = recOpen(".marks"); fprintf(recMarks, "%.4f %s\n", t, k); fflush(recMarks);
+    if (!strcmp(k, "on")) recOn = 1; if (!strcmp(k, "done")) recDone = 1; if (!strncmp(k, "fail", 4)) { recOn = 0; printf("recording: %s\n", k); } pthread_mutex_unlock(&recm);
 }
 static void events(int fd) {
     static const char *name[10] = {"A", "B", "Select", "Start", "Right", "Left", "Up", "Down", "R", "L"};
@@ -97,7 +100,7 @@ static void *client(void *a) {
         else if (!strncmp(h, "GET / ", 6)) reply(fd, "200 OK", "text/html; charset=utf-8", page_html, page_html_len);
         else if (!strncmp(h, "GET /?", 6)) reply(fd, "200 OK", "text/html; charset=utf-8", page_html, page_html_len);
         else if (!strncmp(h, "GET /shell.webp ", 16)) reply(fd, "200 OK", "image/webp", shell_webp, shell_webp_len);
-        else if (!strncmp(h, "POST /record ", 13) && origin && recPath && len < 64) { char k[64] = {0}; memcpy(k, b + head, len); recordMark(k); reply(fd, "200 OK", "text/plain", "ok", 2); }
+        else if (!strncmp(h, "POST /record ", 13) && origin && recPath && len < 200) { char k[200] = {0}; memcpy(k, b + head, len); recordMark(k); reply(fd, "200 OK", "text/plain", "ok", 2); }
         else if (!strncmp(h, "POST /sound ", 12) && origin && len < 16384) { static __thread int16_t t[8192]; memcpy(t, b + head, len); gba_sound(t, len / 2); reply(fd, "200 OK", "text/plain", "ok", 2); }
         else if (!strncmp(h, "GET /events ", 12)) { events(fd); webHeld = 0; goto out; }
         else if (!strncmp(h, "GET /screen ", 12)) { screen(fd); goto out; }
