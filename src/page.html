@@ -258,12 +258,13 @@ setInterval(() => { const p = navigator.getGamepads().find((q) => q && q.mapping
 
 // ---- demo reel (/?reel, with gba-cast --record FILE): flips through these with the R button. The server records the GBA's screen,
 //      its buttons, this tab's sound and the marks posted here; tools/reel.py cuts them together ----
-const clips = [['GGJSRFWALTI', 6.6, 17], ['dQw4w9WgXcQ', 42.6, 11], ['J---aiyznGQ', 9, 5.5]];
+const clips = [['GGJSRFWALTI', 6.6, 12], ['kPNE6AXBZuo', 6.1, 13], ['4JkIs37a2JE', 43, 18], ['dQw4w9WgXcQ', 42.6, 11], ['J---aiyznGQ', 9, 7]];
 const mark = (...a) => post('/record', a.join(' '));
 const note = (t) => mark('note', String(t).slice(0, 150)), within = (p, s, why) => Promise.race([p, sleep(s * 1000).then(() => { throw new Error(why); })]);
 async function record() {
   note('button pressed'); await share(); note('sharing started, sound ' + (sound ? 'on' : 'OFF')); if (!sound) { track.stop(); throw new Error('No sound came with that. Press again and leave “share tab audio” switched on.'); }
   await within(youtube({ id: clips[0][0], start: 0 }), 20, 'YouTube did not load. An ad blocker can cause that; switch it off for this page and press again.'); note('YouTube loaded'); channels.splice(0, 99, ...clips.map(([id, start]) => ({ id, start }))); channel = -1; fill = true; worker.postMessage({ fill, hold: true }); tuning = 1;
+  setInterval(() => { try { player.id.unloadModule('captions'); } catch {} }, 250); // no captions in the picture, whatever the viewer's own YouTube settings
   await sleep(2500); await mark('on'); await sleep(500);
   for (const [i, [id, , secs]] of clips.entries()) {
     say(`Recording ${i + 1} of ${clips.length}. Leave this tab in front.`); note('clip ' + (i + 1)); mark('press', i); hold('R', 'reel', true); await sleep(170); hold('R', 'reel', false); await sleep(600);
@@ -272,6 +273,6 @@ async function record() {
   }
   await sleep(300); await mark('done'); player.toggle(); say('Recorded. You can close this tab.');
 }
-if (reel) { $('url').hidden = document.querySelector('label.file').hidden = true; const b = document.querySelector('form button'); b.textContent = 'Record the demo'; b.style.gridColumn = '1/-1'; say('Press the button and choose this tab. It takes about a minute, with sound.'); $('form').onsubmit = (e) => { e.preventDefault(); b.disabled = true; b.textContent = 'Working…'; record().catch((x) => { note('stopped: ' + x.name + ' ' + x.message); say(x.name === 'NotAllowedError' ? 'Sharing was cancelled. Press the button and choose this tab.' : x.message, true); b.textContent = 'Try again'; b.disabled = false; }); }; note('page open, picture sharing ' + (window.CropTarget && window.MediaStreamTrackProcessor ? 'supported' : 'NOT supported')); }
+if (reel) { $('url').hidden = document.querySelector('label.file').hidden = true; const b = document.querySelector('form button'); b.textContent = 'Record the demo'; b.style.gridColumn = '1/-1'; say('Press the button and choose this tab. It takes about two minutes, with sound.'); $('form').onsubmit = (e) => { e.preventDefault(); b.disabled = true; b.textContent = 'Working…'; record().catch((x) => { note('stopped: ' + x.name + ' ' + x.message); say(x.name === 'NotAllowedError' ? 'Sharing was cancelled. Press the button and choose this tab.' : x.message, true); b.textContent = 'Try again'; b.disabled = false; }); }; note('page open, picture sharing ' + (window.CropTarget && window.MediaStreamTrackProcessor ? 'supported' : 'NOT supported')); }
 </script>
 </html>
