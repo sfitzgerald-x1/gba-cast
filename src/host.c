@@ -149,6 +149,7 @@ int main(int ac, char **av) {
         if (!strcmp(a, "--speed")) speed = atoi(v), i++; else if (!strcmp(a, "--fps")) fps = atoi(v), i++; else if (!strcmp(a, "--port")) port = atoi(v), i++; else if (!strcmp(a, "--scale")) scale = atoi(v), i++;
         else if (!strcmp(a, "--test")) in = v, i++; else if (!strcmp(a, "--out")) outp = v, i++; else if (!strcmp(a, "--sound-out")) sndp = v, i++; else if (!strcmp(a, "--no-sound")) quietly = 1; else if (!strcmp(a, "--plain-sound")) speaker = 0; else if (!strcmp(a, "--tone")) tone = atoi(v), i++; else if (!strcmp(a, "--record")) recPath = v, i++; else if (!strcmp(a, "--window-shot")) winShot = v, i++; else if (!strcmp(a, "--seconds")) secs = atof(v), i++; else if (!strcmp(a, "--window")) window = 1; else if (!strcmp(a, "--commands")) commandsOn = 1; else if (!strcmp(a, "--no-open")) open = 0; else DIE("unknown option %s\n", a); }
     if (speed < 1 || speed > 11 || fps < 1 || fps > 60 || port < 1 || scale < 1) DIE("bad option value\n");
+    SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1"); // or SDL swallows Ctrl-C
     signal(SIGPIPE, SIG_IGN); setvbuf(stdout, NULL, _IOLBF, 0);
     if (gba_init()) DIE("mGBA did not accept the ROM\n");
     if (in) return test(in, outp, sndp);
