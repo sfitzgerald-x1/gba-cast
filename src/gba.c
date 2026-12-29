@@ -21,11 +21,12 @@ static unsigned taken; atomic_long wordsIn, wordsAll;
 static struct mCore *core; uint32_t px[256 * H];
 // ---- sound: the page's samples in, 8 bits to the GBA, the GBA's own output back out through a small speaker ----
 #define SND_HZ (FRAME_HZ * 304) // what the GBA plays in a real second
+#define RESERVE 2200 // samples kept waiting, 120 ms: Chrome pauses now and then, and an empty reserve is heard as a gap
 static float sIn[1 << 14]; static unsigned sPut, sGet; static pthread_mutex_t sndm = PTHREAD_MUTEX_INITIALIZER; 
-void gba_sound(const int16_t *s, int n) { pthread_mutex_lock(&sndm); for (int i = 0; i < n; i++) sIn[sPut++ & 16383] = s[i] / 32768.f; if (sPut - sGet > 3600) sGet = sPut - 900; pthread_mutex_unlock(&sndm); } // over 0.2 s behind: skip ahead
-static void soundBlock(int8_t *o) { // 304 samples, read a touch faster or slower to keep about 50 ms waiting
-    static double pos; static int going; static long n; pthread_mutex_lock(&sndm); int have = sPut - sGet; if (!going) going = have > 900; if (have < 320) going = 0;
-    double step = 1 + fmax(-.01, fmin(.01, (have - 900) / 60000.));
+void gba_sound(const int16_t *s, int n) { pthread_mutex_lock(&sndm); for (int i = 0; i < n; i++) sIn[sPut++ & 16383] = s[i] / 32768.f; if (sPut - sGet > 7200) sGet = sPut - RESERVE; pthread_mutex_unlock(&sndm); } // over 0.4 s behind: skip ahead
+static void soundBlock(int8_t *o) { // 304 samples, read a touch faster or slower to keep the reserve level
+    static double pos; static int going; static long n; pthread_mutex_lock(&sndm); int have = sPut - sGet; if (!going) going = have > RESERVE; if (have < 320) going = 0;
+    double step = 1 + fmax(-.01, fmin(.01, (have - RESERVE) / 60000.));
     for (int i = 0; i < 304; i++) { double x = 0; if (tone) x = .5 * sin(2 * M_PI * tone * n++ / SND_HZ); else if (going) { float a = sIn[sGet & 16383], b = sIn[sGet + 1 & 16383]; x = a + (b - a) * pos; pos += step; while (pos >= 1) pos--, sGet++; }
         int v = (int)lrint(x * 127); o[i] = v < -127 ? -127 : v > 127 ? 127 : v; }
     pthread_mutex_unlock(&sndm);

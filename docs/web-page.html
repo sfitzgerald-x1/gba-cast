@@ -1,0 +1,34 @@
+<!doctype html>
+<!-- The page shown at the end of the demo video: a design for the public page, drawn at 1920 x 1080. Not wired up.
+     States for the video: #focus #pasted #press #playing #file ; add "bare" to leave the console out. -->
+<html lang="en"><meta charset="utf-8"><title>GBA-Cast</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1920px; height: 1080px; overflow: hidden; font: 26px/1.45 system-ui, sans-serif; color: #ecebf2; background: linear-gradient(135deg, #6d4dff, #b04ae0 55%, #ff7a59); }
+  .window { position: absolute; inset: 30px; border-radius: 18px; overflow: hidden; background: #0f1010; box-shadow: 0 24px 70px #0008; }
+  .bar { height: 62px; background: #26252d; display: flex; align-items: center; justify-content: center; position: relative; }
+  .bar i { position: absolute; left: 24px; width: 17px; height: 17px; border-radius: 50%; background: #ff5f57; } .bar i + i { left: 52px; background: #febc2e; } .bar i + i + i { left: 80px; background: #28c840; }
+  .bar span { width: 640px; height: 38px; border-radius: 9px; background: #15151a; color: #c9c7d6; font-size: 20px; line-height: 38px; text-align: center; }
+  img { position: absolute; left: 90px; top: 238px; width: 1080px; }
+  main { position: absolute; left: 1256px; top: 262px; width: 560px; }
+  h1 { font-size: 62px; line-height: 1.1; letter-spacing: -1px; } .lead { font-size: 29px; color: #bcbaca; margin: 12px 0 40px; }
+  .field { height: 78px; border-radius: 14px; border: 2px solid #45434f; background: #1a1922; padding: 0 22px; font-size: 27px; line-height: 74px; color: #8b8998; white-space: nowrap; }
+  .button { margin-top: 16px; height: 78px; border-radius: 14px; font-weight: 600; font-size: 29px; line-height: 78px; text-align: center; background: #6d4dff; color: #fff; }
+  .or { display: flex; align-items: center; gap: 20px; margin: 26px 0; color: #8b8998; font-size: 24px; } .or::before, .or::after { content: ""; flex: 1; height: 2px; background: #34323d; }
+  .file { height: 124px; border-radius: 14px; border: 3px dashed #55525f; display: grid; place-content: center; text-align: center; font-weight: 600; font-size: 29px; line-height: 1.35; } .file small { font-weight: 400; font-size: 23px; color: #a19fae; }
+  .note { margin-top: 28px; font-size: 22px; color: #a19fae; }
+  .focus .field, .pasted .field, .press .field { border-color: #9a84ff; box-shadow: 0 0 0 5px #6d4dff66; } .pasted .field, .press .field, .playing .field, .file-on .field { color: #fff; }
+  .press .button { background: #4f34cc; transform: scale(.975); } .file-on .file { border-color: #9a84ff; background: #6d4dff33; }
+</style>
+<div class="window"><div class="bar"><i></i><i></i><i></i><span>GBA-Cast</span></div></div>
+<img src="../assets/shell.webp" alt="A purple Game Boy Advance">
+<main><h1>GBA-Cast</h1><p class="lead">Watch any video on a Game Boy Advance.</p>
+  <div class="field">Paste a YouTube link</div><div class="button">Play on the GBA</div>
+  <div class="or">or</div><div class="file">Open a video file<small>or drop one here</small></div>
+  <p class="note">Files stay on your computer. Nothing is uploaded.</p></main>
+<script>
+  const h = location.hash; document.body.className = h.includes('file') ? 'file-on' : h.replace(/#|bare/g, '');
+  if (h.includes('bare')) document.querySelector('img').remove();
+  if (/pasted|press|playing|file/.test(h)) document.querySelector('.field').textContent = 'youtube.com/watch?v=J---aiyznGQ';
+  if (h.includes('focus')) document.querySelector('.field').innerHTML = '<span style="border-left:3px solid #fff"></span>';
+</script></html>

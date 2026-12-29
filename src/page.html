@@ -60,7 +60,7 @@
 const $ = (id) => document.getElementById(id), stage = $('stage');
 const say = (t, bad) => { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; };
 const reel = new URLSearchParams(location.search).has('reel'); // see the end
-let gbaSound = true, ears = null, sound = null, player = null, worker = null, track = null, fill = false, guard = 0, revived = 0;
+let gbaSound = true, ears = null, mouth = null, sound = null, player = null, worker = null, track = null, fill = false, guard = 0, revived = 0;
 
 function videoId(s) { // watch, short, live, embed and youtu.be links, or a bare id
   s = s.trim();
@@ -87,7 +87,7 @@ const workerCode = `
     for (;;) {
       const { value: f, done } = await r.read(); if (done) break;
       const t = f.timestamp / 1000; if (Math.abs(t - due) > 500) due = t;
-      if (hold || busy > (lag ? 5 : 1) || t < due - 8) { f.close(); continue; }
+      if (hold || busy > (lag ? 8 : 1) || t < due - 8) { f.close(); continue; }
       due = Math.max(due + 1000 / 30, t - 17);
       const w = f.displayWidth, h = f.displayHeight, s = (fill ? Math.max : Math.min)(240 / w, 160 / h), W = Math.round(w * s), H = Math.round(h * s);
       g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
@@ -101,14 +101,16 @@ const workerCode = `
 async function listen(t) { // the tab's sound, as one 18157 Hz channel, to the GBA; Chrome keeps the original quiet meanwhile
   if (ears) ears.close(); const c = ears = new AudioContext({ sampleRate: 18157, latencyHint: 'interactive' });
   await c.audioWorklet.addModule(URL.createObjectURL(new Blob([`registerProcessor('ears', class extends AudioWorkletProcessor {
-    constructor() { super(); this.b = new Int16Array(384); this.n = 0; }
+    constructor() { super(); this.b = new Int16Array(384); this.n = 0; this.port.onmessage = (e) => { this.out = e.data; }; }
     process([i]) { const l = i[0], r = i[1] || l; for (let k = 0; k < 128; k++) { const v = l ? (l[k] + r[k]) / 2 : 0; this.b[this.n++] = Math.max(-1, Math.min(1, v)) * 32767; }
-      if (this.n === 384) { this.port.postMessage(this.b); this.n = 0; } return true; } });`], { type: 'text/javascript' })));
-  const even = new DynamicsCompressorNode(c, { threshold: -20, knee: 12, ratio: 4, attack: .004, release: .15 }), w = new AudioWorkletNode(c, 'ears'); let queue = 0; // 8 bits need a steady level
-  w.port.onmessage = (e) => { if (!gbaSound || queue > 4) return; queue++; post('/sound', e.data.buffer).finally(() => queue--); };
+      if (this.n === 384) { if (this.out) this.out.postMessage(this.b); this.n = 0; } return true; } });`], { type: 'text/javascript' })));
+  const even = new DynamicsCompressorNode(c, { threshold: -20, knee: 12, ratio: 4, attack: .004, release: .15 }), w = new AudioWorkletNode(c, 'ears'); // 8 bits need a steady level
+  const wire = new MessageChannel(); if (mouth) mouth.terminate(); // straight from the sound thread to a worker, so a busy page cannot hold it up
+  mouth = new Worker(URL.createObjectURL(new Blob([`let on = true, queue = 0; onmessage = (e) => { if ('on' in e.data) on = e.data.on; if (e.data.port) e.data.port.onmessage = (m) => { if (!on || queue > 16) return; queue++; fetch(e.data.base + '/sound', { method: 'POST', body: m.data.buffer }).catch(() => {}).finally(() => queue--); }; };`], { type: 'text/javascript' })));
+  mouth.postMessage({ port: wire.port2, base: location.origin, on: gbaSound }, [wire.port2]); w.port.postMessage(wire.port1, [wire.port1]);
   c.createMediaStreamSource(new MediaStream([t])).connect(even).connect(w).connect(c.destination);
 }
-const lag = () => sound && gbaSound ? 85 : 0; // ms to hold the picture back: the sound takes that much longer to get through the GBA
+const lag = () => sound && gbaSound ? 155 : 0; // ms to hold the picture back: the sound takes that much longer to get through the GBA
 async function share() {
   if (track && track.readyState === 'live') return;
   if (!window.MediaStreamTrackProcessor || !window.CropTarget) throw new Error('This needs desktop Chrome.');
@@ -155,7 +157,7 @@ async function start(play) { try { await share(); await play(); } catch (e) { sa
 $('form').onsubmit = (e) => { e.preventDefault(); const v = videoId($('url').value); if (!v) return say('That does not look like a YouTube link.', true); say('Loading…'); document.activeElement.blur(); start(() => { channel = channels.findIndex((c) => c.id === v.id); if (channel < 0) channel = channels.push(v) - 1; else channels[channel] = v; return youtube(v); }); };
 $('file').onchange = (e) => { const f = e.target.files[0]; if (f) { say('Loading…'); start(() => local(f)); } e.target.value = ''; };
 
-$('gbasound').onchange = (e) => { gbaSound = e.target.checked; if (worker) worker.postMessage({ lag: lag() }); if (sound) sound.applyConstraints({ suppressLocalAudioPlayback: gbaSound }).catch(() => say('Press Play again to switch the sound.', true)); };
+$('gbasound').onchange = (e) => { gbaSound = e.target.checked; if (mouth) mouth.postMessage({ on: gbaSound }); if (worker) worker.postMessage({ lag: lag() }); if (sound) sound.applyConstraints({ suppressLocalAudioPlayback: gbaSound }).catch(() => say('Press Play again to switch the sound.', true)); };
 
 // ---- channels: every link played so far; L and R flip between them, with static on the GBA while the next one loads ----
 const channels = []; let channel = -1, tuning = 0;
