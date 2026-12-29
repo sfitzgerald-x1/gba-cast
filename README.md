@@ -52,7 +52,7 @@ Measured on an M5 Max: 30 frames a second, about 2 ms to encode a picture, sound
 - macOS and desktop Chrome only. Videos whose owner blocks embedding do not play.
 - YouTube's developer rules restrict copying and altering its videos, so think before putting this, or recordings of other people's videos, in public.
 - `tools/reel.py` cuts a demo video from `--record`; it borrows drawing code from [token-boy](https://github.com/sfitzgerald-x1/token-boy), expected next to this folder.
-- `tools/cover.py` draws the box cover that ends the demo video (`assets/cover.webp`).
+- `tools/cover.py` draws the box cover (`assets/cover.webp`), one of the endings `reel.py --ending` offers; `tools/endings.py` draws the others.
 
 MIT licensed. [mGBA](https://github.com/mgba-emu/mgba) (MPL 2.0) is fetched by `./setup`, not included. The console picture was generated with GPT.
 Not affiliated with or endorsed by Nintendo; Game Boy Advance is its trademark.
