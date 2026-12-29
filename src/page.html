@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>GBA-Cast</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; font: 15px/1.5 system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: #0f1010; color: #ecebf2; display: flex; gap: 32px; padding: 24px; align-items: center; justify-content: center; }
+  #gba { position: relative; flex: none; width: var(--w, 960px); aspect-ratio: 1536/940; user-select: none; -webkit-user-select: none; touch-action: none; }
+  #gba img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #lcd { position: absolute; left: 28.2552%; top: 24.8936%; width: 42.9688%; aspect-ratio: 3/2; background: #050506; }
+  #gba img, #lcd, #stage { will-change: transform; } /* separate layers: redrawing the screen must not repaint the shell, or capture slows down */
+  .cap { position: absolute; background: url(/shell.webp) no-repeat; pointer-events: none; transition: transform .05s; visibility: hidden; }
+  .cap.down { visibility: visible; filter: brightness(.66); transform: scale(.955); } .cap.flat.down { transform: none; }
+  #dpad.down { filter: brightness(.86); } #dpad[data-d=Up] { transform: perspective(300px) rotateX(11deg); } #dpad[data-d=Down] { transform: perspective(300px) rotateX(-11deg); }
+  #dpad[data-d=Left] { transform: perspective(300px) rotateY(-11deg); } #dpad[data-d=Right] { transform: perspective(300px) rotateY(11deg); }
+  #gba button { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 50%; }
+  #gba button.bar { border-radius: 14px; }
+  aside { flex: none; width: 356px; display: grid; gap: 14px; }
+  h1 { font-size: 20px; margin: 0; } h2 { font-size: 13px; font-weight: 600; margin: 0 0 6px; color: #b9b8c6; }
+  form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  input[type=text] { grid-column: 1/-1; min-width: 0; padding: 10px 12px; border: 1px solid #5a5c6b; border-radius: 8px; background: #1a1b22; color: inherit; font: inherit; }
+  form button, label.file { padding: 10px 14px; border: 0; border-radius: 8px; background: #6d5dfc; color: #fff; font: inherit; cursor: pointer; text-align: center; }
+  label.file { background: #474957; position: relative; } label.file input { position: absolute; opacity: 0; width: 1px; }
+  :focus-visible, label.file:focus-within { outline: 2px solid #c3bcff; outline-offset: 2px; }
+  #stage { width: 356px; height: 200px; background: #000; isolation: isolate; transform-style: flat; }
+  #stage > * { width: 100%; height: 100%; border: 0; display: block; object-fit: contain; }
+  #status { min-height: 3em; margin: 0; } #status.bad { color: #ffab9f; }
+  .check { font-size: 14px; } .check input { accent-color: #6d5dfc; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; font-size: 14px; color: #cfcedb; } dd { margin: 0; }
+  kbd { background: #474957; border-radius: 4px; padding: 0 6px; font: inherit; } .dim { color: #b9b8c6; margin: 0; font-size: 13px; min-height: 1.5em; }
+  @media (max-width: 1099px) { body { flex-direction: column; justify-content: flex-start; gap: 20px; padding: 16px; }
+    aside { width: min(740px, 100%); grid-template-columns: 356px 1fr; } aside h1 { display: none; } #src { grid-row: 1/5; } #help { grid-column: 1/-1; } }
+  @media (max-width: 759px) { aside { grid-template-columns: minmax(0, 1fr); justify-items: center; } #src { grid-row: auto; order: -1; } #help { grid-column: auto; } aside > * { width: min(356px, 100%); } }
+  @media (prefers-reduced-motion: reduce) { .cap { transition: none; } }
+</style>
+<main style="display:contents">
+<div id="gba" role="group" aria-label="Game Boy Advance">
+  <img src="/shell.webp" alt="" width="1536" height="940" draggable="false">
+  <canvas id="lcd" width="960" height="640" role="img" aria-label="The GBA's screen"></canvas>
+</div>
+<aside>
+  <h1>GBA-Cast</h1>
+  <form id="form">
+    <input id="url" type="text" placeholder="Paste a YouTube link" aria-label="YouTube link" autocomplete="off" spellcheck="false" autofocus>
+    <button>Play on GBA</button>
+    <label class="file">Open a file<input id="file" type="file" accept="video/*"></label>
+  </form>
+  <p id="status" role="status">Paste a link, press Play, then choose to share this tab.</p>
+  <label class="check"><input id="gbasound" type="checkbox" checked> Play the sound through the GBA</label>
+  <section id="src"><h2>Source (keep this in view)</h2><div id="stage"></div></section>
+  <dl id="help"><dt><kbd>X</kbd></dt><dd>A: play or pause</dd><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>skip 10 seconds</dd><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>volume</dd><dt><kbd>Z</kbd></dt><dd>B: mute</dd><dt><kbd>Enter</kbd></dt><dd>Start: play from the beginning</dd><dt><kbd>Backspace</kbd></dt><dd>Select: fit or fill the screen</dd><dt><kbd>A</kbd> <kbd>S</kbd></dt><dd>L, R: previous or next video</dd></dl>
+  <p class="dim" id="stats"></p>
+</aside>
+</main>
+<script>
+const $ = (id) => document.getElementById(id), stage = $('stage');
+const say = (t, bad) => { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; };
+const reel = new URLSearchParams(location.search).has('reel'); // see the end
+let gbaSound = true, ears = null, sound = null, player = null, worker = null, track = null, fill = false, guard = 0, revived = 0;
+
+function videoId(s) { // watch, short, live, embed and youtu.be links, or a bare id
+  s = s.trim();
+  if (/^[\w-]{11}$/.test(s)) return { id: s, start: 0 };
+  let u; try { u = new URL(/^https?:/.test(s) ? s : 'https://' + s); } catch { return null; }
+  const h = u.hostname.replace(/^(www|m|music)\./, '');
+  let id = null;
+  if (h === 'youtu.be') id = u.pathname.slice(1, 12);
+  else if (h === 'youtube.com' || h === 'youtube-nocookie.com') id = u.searchParams.get('v') || (u.pathname.match(/^\/(?:shorts|live|embed|v)\/([\w-]{11})/) || [])[1];
+  const t = (u.searchParams.get('t') || u.searchParams.get('start') || '').match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/);
+  return id && /^[\w-]{11}$/.test(id) ? { id, start: t ? (+t[1] || 0) * 3600 + (+t[2] || 0) * 60 + (+t[3] || 0) : 0 } : null;
+}
+
+// ---- pictures: this tab, cropped to the player, scaled to 240x160 in a worker so it keeps running behind other windows ----
+const workerCode = `
+  let fill = false, hold = false, lag = 0, busy = 0, due = 0; // capture runs at up to 60 a second; an even 30 of them go to the GBA
+  const c = new OffscreenCanvas(240, 160), g = c.getContext('2d', { willReadFrequently: true });
+  onmessage = async (e) => {
+    if ('fill' in e.data) fill = e.data.fill;
+    if ('hold' in e.data) hold = e.data.hold;
+    if ('lag' in e.data) lag = e.data.lag;
+    if (!e.data.frames) return;
+    const base = e.data.base, r = e.data.frames.getReader();
+    for (;;) {
+      const { value: f, done } = await r.read(); if (done) break;
+      const t = f.timestamp / 1000; if (Math.abs(t - due) > 500) due = t;
+      if (hold || busy > (lag ? 5 : 1) || t < due - 8) { f.close(); continue; }
+      due = Math.max(due + 1000 / 30, t - 17);
+      const w = f.displayWidth, h = f.displayHeight, s = (fill ? Math.max : Math.min)(240 / w, 160 / h), W = Math.round(w * s), H = Math.round(h * s);
+      g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+      if (!fill) { g.fillStyle = '#000'; g.fillRect(0, 0, 240, 160); }
+      g.drawImage(f, (240 - W) >> 1, (160 - H) >> 1, W, H); f.close();
+      busy++; const body = g.getImageData(0, 0, 240, 160).data;
+      new Promise((ok) => lag ? setTimeout(ok, lag) : ok()).then(() => hold || fetch(base + '/frame', { method: 'POST', body })).catch(() => postMessage('lost')).finally(() => busy--);
+    }
+    postMessage('ended');
+  };`;
+async function listen(t) { // the tab's sound, as one 18157 Hz channel, to the GBA; Chrome keeps the original quiet meanwhile
+  if (ears) ears.close(); const c = ears = new AudioContext({ sampleRate: 18157, latencyHint: 'interactive' });
+  await c.audioWorklet.addModule(URL.createObjectURL(new Blob([`registerProcessor('ears', class extends AudioWorkletProcessor {
+    constructor() { super(); this.b = new Int16Array(384); this.n = 0; }
+    process([i]) { const l = i[0], r = i[1] || l; for (let k = 0; k < 128; k++) { const v = l ? (l[k] + r[k]) / 2 : 0; this.b[this.n++] = Math.max(-1, Math.min(1, v)) * 32767; }
+      if (this.n === 384) { this.port.postMessage(this.b); this.n = 0; } return true; } });`], { type: 'text/javascript' })));
+  const even = new DynamicsCompressorNode(c, { threshold: -20, knee: 12, ratio: 4, attack: .004, release: .15 }), w = new AudioWorkletNode(c, 'ears'); let queue = 0; // 8 bits need a steady level
+  w.port.onmessage = (e) => { if (!gbaSound || queue > 4) return; queue++; post('/sound', e.data.buffer).finally(() => queue--); };
+  c.createMediaStreamSource(new MediaStream([t])).connect(even).connect(w).connect(c.destination);
+}
+const lag = () => sound && gbaSound ? 85 : 0; // ms to hold the picture back: the sound takes that much longer to get through the GBA
+async function share() {
+  if (track && track.readyState === 'live') return;
+  if (!window.MediaStreamTrackProcessor || !window.CropTarget) throw new Error('This needs desktop Chrome.');
+  const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 60, max: 60 }, displaySurface: 'browser' }, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: gbaSound }, preferCurrentTab: true, selfBrowserSurface: 'include' });
+  track = stream.getVideoTracks()[0]; sound = stream.getAudioTracks()[0] || null; if (sound) listen(sound);
+  try { await track.cropTo(await CropTarget.fromElement(stage)); }
+  catch { track.stop(); track = null; throw new Error('Please choose “This tab” when Chrome asks what to share.'); }
+  clearInterval(guard); let last = -1, tries = 0; // Chrome sometimes delivers nothing after a crop; cropping again wakes it
+  guard = setInterval(async () => {
+    if (!track || track.readyState !== 'live') return clearInterval(guard);
+    const n = track.stats.deliveredFrames, stuck = n === last && player && player.state().state === 1; last = n;
+    if (!stuck) { tries = 0; return; }
+    if (++tries > 5) return; revived++;
+    try { if (tries > 1) await track.cropTo(null); await track.cropTo(await CropTarget.fromElement(stage)); } catch {}
+  }, 700);
+  if (worker) worker.terminate();
+  worker = new Worker(URL.createObjectURL(new Blob([workerCode], { type: 'text/javascript' })));
+  worker.onmessage = (e) => { if (e.data === 'ended') { say('Sharing stopped. Press Play to start again.', true); track = null; splash('Sharing stopped'); } else say('The GBA-Cast program is not running.', true); };
+  const frames = new MediaStreamTrackProcessor({ track, maxBufferSize: 1 }).readable;
+  worker.postMessage({ frames, base: location.origin, fill, hold: tuning, lag: lag() }, [frames]);
+}
+
+// ---- players: YouTube's own embed, or a local file; both offer the same few controls ----
+const api = new Promise((ok) => { window.onYouTubeIframeAPIReady = ok; });
+{ const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; s.onerror = () => say('Could not reach YouTube.', true); document.head.append(s); }
+const why = { 2: 'That link does not look right.', 5: 'YouTube could not play that video here.', 100: 'That video is private or has been removed.', 101: 'The owner does not allow this video to play outside YouTube.', 150: 'The owner does not allow this video to play outside YouTube.', 153: 'YouTube did not accept this page as a player.' };
+function clear() { if (player) player.close(); player = null; stage.replaceChildren(); }
+async function youtube({ id, start }) {
+  await api; clear();
+  const box = document.createElement('div'); stage.append(box);
+  const y = new YT.Player(box, { width: '100%', height: '100%', videoId: id, playerVars: { autoplay: 1, controls: 0, rel: 0, playsinline: 1, disablekb: 1, iv_load_policy: 3, start, origin: location.origin },
+    events: { onReady: () => { y.playVideo(); setTimeout(() => { if (player && player.id === y && y.getPlayerState() === -1 && !$('status').className) say('YouTube has not started the video. Click it once, or press A on the GBA.', true); }, 8000); },
+      onStateChange: (e) => { const t = { 0: 'Finished. Press Enter to start again.', 1: 'Playing on the GBA.', 2: 'Paused.', 3: 'Loading…' }[e.data]; if (t) say(t); }, onError: (e) => say(why[e.data] || 'YouTube reported error ' + e.data + '.', true), onAutoplayBlocked: () => say('Chrome blocked autoplay. Press A on the GBA or click the video.', true) } });
+  player = { id: y, load: (v) => y.loadVideoById({ videoId: v.id, startSeconds: v.start }), toggle: () => y.getPlayerState() === 1 ? y.pauseVideo() : y.playVideo(), skip: (s) => y.seekTo(Math.max(0, y.getCurrentTime() + s), true), restart: () => y.seekTo(0, true),
+    volume: (d) => { y.unMute(); y.setVolume(Math.max(0, Math.min(100, y.getVolume() + d))); }, mute: () => y.isMuted() ? y.unMute() : y.mute(), close: () => y.destroy(), state: () => ({ state: y.getPlayerState(), time: y.getCurrentTime(), muted: y.isMuted(), volume: y.getVolume() }) };
+}
+function local(file) {
+  clear(); const v = document.createElement('video'); v.src = URL.createObjectURL(file); v.autoplay = true; v.playsInline = true; stage.append(v);
+  v.onplaying = () => say('Playing on the GBA.'); v.onpause = () => say('Paused.'); v.onerror = () => say('Chrome cannot play that file.', true);
+  player = { toggle: () => v.paused ? v.play() : v.pause(), skip: (s) => { v.currentTime = Math.max(0, v.currentTime + s); }, restart: () => { v.currentTime = 0; }, volume: (d) => { v.muted = false; v.volume = Math.max(0, Math.min(1, v.volume + d / 100)); }, mute: () => { v.muted = !v.muted; },
+    close: () => URL.revokeObjectURL(v.src), state: () => ({ state: v.paused ? 2 : 1, time: v.currentTime, muted: v.muted, volume: v.volume * 100 }) };
+}
+async function start(play) { try { await share(); await play(); } catch (e) { say(e.name === 'NotAllowedError' ? 'Sharing was cancelled. Press Play and choose this tab.' : e.message, true); } }
+$('form').onsubmit = (e) => { e.preventDefault(); const v = videoId($('url').value); if (!v) return say('That does not look like a YouTube link.', true); say('Loading…'); document.activeElement.blur(); start(() => { channel = channels.findIndex((c) => c.id === v.id); if (channel < 0) channel = channels.push(v) - 1; else channels[channel] = v; return youtube(v); }); };
+$('file').onchange = (e) => { const f = e.target.files[0]; if (f) { say('Loading…'); start(() => local(f)); } e.target.value = ''; };
+
+$('gbasound').onchange = (e) => { gbaSound = e.target.checked; if (worker) worker.postMessage({ lag: lag() }); if (sound) sound.applyConstraints({ suppressLocalAudioPlayback: gbaSound }).catch(() => say('Press Play again to switch the sound.', true)); };
+
+// ---- channels: every link played so far; L and R flip between them, with static on the GBA while the next one loads ----
+const channels = []; let channel = -1, tuning = 0;
+const post = (path, body) => fetch(path, { method: 'POST', body }).catch(() => {}), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function snow(label, until, least) {
+  const c = new OffscreenCanvas(SW, SH), g = c.getContext('2d', { willReadFrequently: true }), t0 = performance.now(); g.font = '700 26px ui-monospace, Menlo, monospace';
+  while (performance.now() - t0 < least || (!until() && performance.now() - t0 < 60000)) {
+    for (let y = 0; y < SH; y += 4) for (let x = 0; x < SW; x += 4) { const v = Math.random() * 5 | 0; g.fillStyle = ['#111', '#333', '#666', '#999', '#ccc'][v]; g.fillRect(x, y, 4, 4); }
+    g.fillStyle = '#000'; g.fillRect(150, 8, 82, 32); g.fillStyle = '#5dff5d'; g.fillText(label, 158, 33);
+    await post('/frame', g.getImageData(0, 0, SW, SH).data); await sleep(34);
+  }
+}
+async function flip(d) {
+  if (!channels.length || !player || !player.load) return;
+  channel = (channel + d + channels.length) % channels.length; const v = channels[channel], me = ++flip.n; tuning = 1; if (worker) worker.postMessage({ hold: true });
+  const early = reel ? 6 : 0; player.load({ id: v.id, start: Math.max(0, v.start - early) }); // for a recording, give YouTube's title time to fade
+  const live = () => { const { state, time } = player.state(); return me !== flip.n || (state === 1 && time >= v.start && time < v.start + (reel ? 2 : 30)); };
+  await sleep(60); await snow('CH ' + (channel + (reel ? 0 : 1)), live, 450);
+  if (me === flip.n) { tuning = 0; if (worker) worker.postMessage({ hold: false }); }
+}
+flip.n = 0;
+
+// ---- buttons, as the GBA itself reports them over the link ----
+const act = { A: (p) => p.toggle(), Left: (p) => p.skip(-10), Right: (p) => p.skip(10), Up: (p) => p.volume(5), Down: (p) => p.volume(-5), B: (p) => p.mute(), Start: (p) => p.restart() };
+const ev = new EventSource('/events');
+ev.onmessage = (e) => { if (e.data === 'Select') { fill = !fill; if (worker) worker.postMessage({ fill }); } else if (e.data === 'L' || e.data === 'R') flip(e.data === 'R' ? 1 : -1); else if (player && act[e.data]) act[e.data](player); };
+ev.addEventListener('stats', (e) => { const s = JSON.parse(e.data); $('stats').textContent = s.kb ? `PSNR ${s.psnr} dB · ${s.kb} KB a frame · on the GBA's screen ${s.lat} ms after capture` : ''; });
+ev.onerror = () => say('Waiting for the GBA-Cast program…', true); ev.onopen = () => { if (!track) splash('Paste a link to play'); if ($('status').className) say('Connected.'); };
+
+// ---- the GBA itself: its live screen, and buttons that go into the emulator and come back over the link ----
+const gba = $('gba'), SW = 240, SH = 160, BYTES = SW * SH * 4;
+function fit() { // as large as the window allows; the canvas holds 4x pixels, so any size stays even
+  const side = innerWidth >= 1100, w = innerWidth - (side ? 356 + 32 + 48 : 32), h = side ? innerHeight - 48 : innerHeight * .62;
+  gba.style.setProperty('--w', Math.floor(Math.min(w, h * 1536 / 940)) + 'px');
+}
+fit(); addEventListener('resize', fit);
+let pictures = 0;
+{ // drawn in a worker, so a busy page does not hold the picture up
+  const w = new Worker(URL.createObjectURL(new Blob([`onmessage = async (e) => {
+    const N = ${BYTES}, out = e.data.lcd.getContext('2d', { alpha: false }), small = new OffscreenCanvas(${SW}, ${SH}), g = small.getContext('2d', { alpha: false }), img = new ImageData(${SW}, ${SH}), show = new ImageData(${SW}, ${SH}); let until = 0, going = false;
+    const m = new OffscreenCanvas(4, 4), mg = m.getContext('2d'); mg.fillStyle = 'rgba(0,0,0,.13)'; mg.fillRect(3, 0, 1, 4); mg.fillRect(0, 3, 3, 1); const mesh = out.createPattern(m, 'repeat'); // the faint gap between LCD pixels
+    // While pictures flow, redraw on every display refresh: Chrome fits its tab capture to what moves on the page, and a
+    // second thing moving at 30 beside a 60 fps video makes it capture unevenly.
+    const draw = (t) => { g.putImageData(show, 0, 0); out.imageSmoothingEnabled = false; out.drawImage(small, 0, 0, 960, 640); out.fillStyle = mesh; out.fillRect(0, 0, 960, 640); if (t < until) requestAnimationFrame(draw); else going = false; };
+    for (;;) {
+      try {
+        const r = (await fetch(e.data.url)).body.getReader(); let n = 0;
+        for (;;) { const { value, done } = await r.read(); if (done) break;
+          for (let i = 0; i < value.length;) { const k = Math.min(N - n, value.length - i); img.data.set(value.subarray(i, i + k), n); n += k; i += k; if (n === N) { show.data.set(img.data); n = 0; until = performance.now() + 250; if (!going) { going = true; requestAnimationFrame(draw); } postMessage(1); } } }
+      } catch {}
+      postMessage(0); await new Promise((ok) => setTimeout(ok, 1000));
+    }
+  }`], { type: 'text/javascript' })));
+  w.onmessage = (e) => { if (e.data) pictures++;  };
+  const lcd = $('lcd').transferControlToOffscreen(); w.postMessage({ lcd, url: location.origin + '/screen' }, [lcd]);
+}
+function splash(line) { // an idle picture, sent through the encoder and the link like any other
+  const c = new OffscreenCanvas(SW, SH), g = c.getContext('2d'); g.fillStyle = '#181430'; g.fillRect(0, 0, SW, SH); g.textAlign = 'center';
+  g.fillStyle = '#b9aeff'; g.font = '700 30px "Gill Sans","Trebuchet MS",sans-serif'; g.fillText('GBA-CAST', 120, 82); g.fillStyle = '#e8e6f5'; g.font = '13px system-ui,sans-serif'; g.fillText(line, 120, 108);
+  fetch('/frame', { method: 'POST', body: g.getImageData(0, 0, SW, SH).data }).then(() => 0).catch(() => {});
+}
+const names = ['A', 'B', 'Select', 'Start', 'Right', 'Left', 'Up', 'Down', 'R', 'L'];
+const keymap = { x: 'A', z: 'B', Backspace: 'Select', Enter: 'Start', ArrowRight: 'Right', ArrowLeft: 'Left', ArrowUp: 'Up', ArrowDown: 'Down', s: 'R', a: 'L' };
+const held = new Map(); let sent = 0, chain = Promise.resolve(); // who holds each button: key, pointer or pad
+function hold(name, by, on) {
+  const s = held.get(name) || new Set(); on ? s.add(by) : s.delete(by); held.set(name, s);
+  const v = names.reduce((m, n, i) => m | (held.get(n) && held.get(n).size ? 1 << i : 0), 0); if (v === sent) return; sent = v;
+  for (const [n, el] of Object.entries(caps)) el.classList.toggle('down', !!(v >> names.indexOf(n) & 1));
+  caps.pad.dataset.d = ['Up', 'Down', 'Left', 'Right'].find((n) => v >> names.indexOf(n) & 1) || ''; caps.pad.classList.toggle('down', !!caps.pad.dataset.d);
+  chain = chain.then(() => fetch('/keys', { method: 'POST', body: String(v) })).catch(() => {}); // in order
+}
+const releaseAll = () => { for (const [n, s] of held) for (const by of [...s]) if (by !== 'pad') hold(n, by, false); };
+const spots = { Up: [207, 330, 80, 76], Down: [207, 458, 80, 76], Left: [141, 394, 76, 80], Right: [273, 394, 76, 80], A: [1392, 356, 116, 116], B: [1263, 430, 116, 116], Start: [226, 612, 190, 74, 1], Select: [226, 702, 190, 74, 1], L: [195, 122, 270, 100, 1], R: [1337, 122, 270, 100, 1] };
+const does = { A: 'play or pause', B: 'mute', Start: 'play from the beginning', Select: 'fit or fill the screen', Left: 'back 10 seconds', Right: 'forward 10 seconds', Up: 'volume up', Down: 'volume down', L: 'previous video', R: 'next video' };
+const caps = {}; // copies of each button, cut from the shell picture and shown darker and smaller while pressed
+for (const [name, x, y, w, h, clip] of [['A', 1332, 296, 120, 120, 'circle(50%)'], ['B', 1203, 370, 120, 120, 'circle(50%)'], ['Start', 250, 582, 66, 66, 'circle(50%)'], ['Select', 250, 672, 66, 66, 'circle(50%)'], ['pad', 98, 284, 218, 222, 'polygon(31% 0,69% 0,69% 31%,100% 31%,100% 69%,69% 69%,69% 100%,31% 100%,31% 69%,0 69%,0 31%,31% 31%)'],
+  ['L', 55, 68, 285, 116, 'polygon(0 96%,5% 58%,20% 20%,45% 3%,97% 3%,88% 12%,62% 34%,30% 53%,12% 70%,5% 98%)'], ['R', 1196, 68, 285, 116, 'polygon(100% 96%,95% 58%,80% 20%,55% 3%,3% 3%,12% 12%,38% 34%,70% 53%,88% 70%,95% 98%)']]) {
+  const c = document.createElement('div'); c.className = 'cap' + (/^[LR]$/.test(name) ? ' flat' : ''); if (name === 'pad') c.id = 'dpad'; caps[name] = c; gba.append(c);
+  Object.assign(c.style, { left: x / 15.36 + '%', top: y / 9.4 + '%', width: w / 15.36 + '%', height: h / 9.4 + '%', clipPath: clip, backgroundSize: 153600 / w + '% ' + 94000 / h + '%', backgroundPosition: x / (1536 - w) * 100 + '% ' + y / (940 - h) * 100 + '%' });
+}
+for (const [name, [x, y, w, h, bar]] of Object.entries(spots)) {
+  const b = document.createElement('button'); b.type = 'button'; b.title = name + ': ' + does[name]; b.setAttribute('aria-label', b.title); if (bar) b.className = 'bar';
+  Object.assign(b.style, { left: (x - w / 2) / 15.36 + '%', top: (y - h / 2) / 9.4 + '%', width: w / 15.36 + '%', height: h / 9.4 + '%' });
+  b.onpointerdown = (e) => { if (e.button) return; e.preventDefault(); b.setPointerCapture(e.pointerId); if (document.activeElement) document.activeElement.blur(); hold(name, 'pointer', true); };
+  b.onpointerup = b.onpointercancel = b.onlostpointercapture = () => hold(name, 'pointer', false);
+  b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); hold(name, 'focus', true); } }; b.onkeyup = (e) => { if (e.key === 'Enter' || e.key === ' ') hold(name, 'focus', false); };
+  gba.append(b);
+}
+addEventListener('keydown', (e) => {
+  const n = keymap[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (!n || e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input[type=text], form')) return;
+  e.preventDefault(); if (!e.repeat) hold(n, 'key', true);
+});
+addEventListener('keyup', (e) => { const n = keymap[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (n) hold(n, 'key', false); });
+addEventListener('blur', () => { releaseAll(); setTimeout(() => { const a = document.activeElement; if (a && a.tagName === 'IFRAME') { a.blur(); focus(); } }, 300); }); // a click on the video would keep the keys
+const padButtons = { 0: 'A', 1: 'B', 8: 'Select', 9: 'Start', 12: 'Up', 13: 'Down', 14: 'Left', 15: 'Right', 4: 'L', 5: 'R' };
+setInterval(() => { const p = navigator.getGamepads().find((q) => q && q.mapping === 'standard'); for (const [i, n] of Object.entries(padButtons)) hold(n, 'pad', !!(p && p.buttons[i] && p.buttons[i].pressed)); }, 16);
+
+// ---- demo reel (/?reel, with gba-cast --record FILE): flips through these with the R button. The server records the GBA's screen,
+//      its buttons, this tab's sound and the marks posted here; src/reel.py cuts them together ----
+const clips = [['GGJSRFWALTI', 7.1, 17], ['dQw4w9WgXcQ', 42.6, 11], ['jNQXAC9IVRw', 6.2, 5], ['J---aiyznGQ', 9, 5.5], ['FtutLA63Cp8', 40, 6], ['9bZkp7q19f0', 71, 6], ['dQw4w9WgXcQ', 42.6, 7]];
+const mark = (...a) => post('/record', a.join(' '));
+async function record() {
+  await share(); if (!sound) { track.stop(); throw new Error('No sound came with that. Press again and leave “share tab audio” switched on.'); }
+  await youtube({ id: clips[0][0], start: 0 }); channels.splice(0, 99, ...clips.map(([id, start]) => ({ id, start }))); channel = -1; fill = true; worker.postMessage({ fill, hold: true }); tuning = 1;
+  await sleep(2500); await mark('on'); await sleep(500);
+  for (const [i, [id, , secs]] of clips.entries()) {
+    say(`Recording ${i + 1} of ${clips.length}. Leave this tab in front.`); mark('press', i); hold('R', 'reel', true); await sleep(170); hold('R', 'reel', false); await sleep(600);
+    const t0 = Date.now(); while (tuning) { if (Date.now() - t0 > 58000) { await mark('fail', id); throw new Error('YouTube did not start video ' + (i + 1) + '.'); } await sleep(10); }
+    await sleep(150); mark('live', i, player.state().time.toFixed(3)); await sleep(secs * 1000); mark('left', i, player.state().time.toFixed(3));
+  }
+  await sleep(300); await mark('done'); player.toggle(); say('Recorded. You can close this tab.');
+}
+if (reel) { $('url').hidden = document.querySelector('label.file').hidden = true; const b = document.querySelector('form button'); b.textContent = 'Record the demo'; b.style.gridColumn = '1/-1'; say('Press the button and choose this tab. It takes about two and a half minutes, with sound.'); $('form').onsubmit = (e) => { e.preventDefault(); b.disabled = true; record().catch((x) => { say(x.name === 'NotAllowedError' ? 'Sharing was cancelled. Press the button and choose this tab.' : x.message, true); b.disabled = false; }); }; }
+</script>
+</html>
