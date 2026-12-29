@@ -1,6 +1,6 @@
 """Turn a --record file into the demo video: the recorded GBA screen, sound and button presses, drawn on token-boy's console.
 usage: python reel.py recording.rec out.mp4 [--cut SECONDS] [--clips 0,1,3] [--start SECONDS] [--enter SECONDS] [--leave SECONDS]
-The first clip is cut hard to the second at SECONDS of its own running time; the later ones are flipped to with the R button.
+The camera stays still on the whole console. Every change of clip is an R press and half a second of the recorded static; --cut ends the first clip at SECONDS of its own running time.
 Needs token-boy next to this folder, Pillow, numpy and ffmpeg."""
 import argparse, os, struct, subprocess, sys, types, wave
 from multiprocessing import Pool
@@ -11,7 +11,6 @@ sys.modules["typing_cost"] = types.ModuleType("typing_cost")  # only needed for 
 import demo_video as D
 D.SHELL = TB + "/assets/shell-indigo.png"
 W, H, K, FPS, END, N, SR = D.W, D.H, D.K, 30, 3.0, 240 * 160 * 3, 48000
-WIDE, NEAR, CLOSE = 1.0, 1.25, 2.3
 SETTLE = 0.35  # seconds the colours need after the static
 
 
@@ -39,12 +38,10 @@ def lcd(px):
 
 
 def draw(a):
-    path, pic, keys, zoom = a
+    path, pic, keys = a
     with open(path, "rb") as f: f.seek(pic); px = np.frombuffer(f.read(N), "u1").reshape(160, 240, 3).astype("f4")
     im = D.base(keys).copy(); x, y = D.SHOT["at"]; im[y:y + 160 * K, x:x + 240 * K] = lcd(px); im = Image.fromarray(im)
-    w, h, t = W / zoom, H / zoom, min(1, max(0, (zoom - 1) / (CLOSE - 1) * 1.6)); cx, cy = W / 2 + (x + 120 * K - W / 2) * t, H / 2 + (y + 80 * K - H / 2) * t
-    l, u = min(max(cx - w / 2, 0), W - w), min(max(cy - h / 2, 0), H - h)
-    return im.resize((1920, 1080), Image.LANCZOS, (l, u, l + w, u + h)).tobytes()
+    return im.resize((1920, 1080), Image.LANCZOS).tobytes()
 
 
 def main():
@@ -63,19 +60,11 @@ def main():
         s = snd[rows[k[0]][3]:][:n * SR // FPS].copy(); s = np.pad(s, (0, n * SR // FPS - len(s)))
         f = min(240, len(s) // 2); s[:f] *= np.linspace(0, 1, f); s[-f:] *= np.linspace(1, 0, f)
         sound.append(s)
-        if 0 < i < clips - 1:                            # R goes down on the last pictures, then half a second of the recorded static
+        if i < clips - 1:                                # R goes down on the last pictures, then half a second of the recorded static
             p = marks["press", use[i] + 1][0]; seq[-4:] = [(pic, 256) for pic, _ in seq[-4:]]; seq += [(rows[np.searchsorted(times, p + 0.16 + j / FPS)][1], 256 if j < 2 else 0) for j in range(15)]
             rng = np.random.default_rng(i); x = rng.normal(0, 0.09, SR // 2); sound.append(np.clip(np.round(x * 24) / 24, -1, 1) * np.clip(np.arange(SR // 2) / 300, 0, 1))
     print("cuts at", [round(x / FPS, 1) for x in starts], "seconds; whole", round(len(seq) / FPS + END, 1))
-    z, jobs = WIDE, []
-    for i, (pic, keys) in enumerate(seq):
-        goal, pace = NEAR, 0.04
-        if i < 30: goal = WIDE
-        elif i < starts[1]: goal, pace = 1.7, 0.006         # lean in while the setup is spoken
-        elif i < starts[1] + 12: goal, pace = CLOSE, 0.0
-        elif i < (starts[2] - 45 if len(starts) > 2 else len(seq) - 70): goal, pace = CLOSE, 0.03
-        if i > len(seq) - 70: goal, pace = WIDE, 0.07
-        z += (goal - z) * pace; jobs.append((a.rec, pic, keys, z))
+    jobs = [(a.rec, pic, keys) for pic, keys in seq]
     tmp, wav, fade = a.out + ".silent.mp4", a.out + ".wav", int(0.6 * SR)
     ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "1920x1080", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-crf", "21", "-preset", "medium", "-pix_fmt", "yuv420p", tmp], stdin=subprocess.PIPE)
     with Pool(6) as p:
