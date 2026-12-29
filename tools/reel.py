@@ -1,5 +1,5 @@
 """Turn a --record file into the demo video: the recorded GBA screen, sound and button presses, drawn on token-boy's console.
-usage: python reel.py recording.rec out.mp4 [--cut SECONDS]
+usage: python reel.py recording.rec out.mp4 [--cut SECONDS] [--clips 0,1,3] [--start SECONDS] [--enter SECONDS] [--leave SECONDS]
 The first clip is cut hard to the second at SECONDS of its own running time; the later ones are flipped to with the R button.
 Needs token-boy next to this folder, Pillow, numpy and ffmpeg."""
 import argparse, os, struct, subprocess, sys, types, wave
@@ -12,6 +12,7 @@ import demo_video as D
 D.SHELL = TB + "/assets/shell-indigo.png"
 W, H, K, FPS, END, N, SR = D.W, D.H, D.K, 30, 3.0, 240 * 160 * 3, 48000
 WIDE, NEAR, CLOSE = 1.0, 1.25, 2.3
+SETTLE = 0.35  # seconds the colours need after the static
 
 
 def index(path):
@@ -47,21 +48,24 @@ def draw(a):
 
 
 def main():
-    p = argparse.ArgumentParser(); p.add_argument("rec"); p.add_argument("out"); p.add_argument("--cut", type=float); a = p.parse_args()
-    rows, snd, marks = index(a.rec); times = np.array([r[0] for r in rows]); clips = 1 + max(i for k, i in marks if k == "left"); parts = []
-    for i in range(clips):
-        t0, v0 = marks["live", i]; t1 = marks["left", i][0]
+    p = argparse.ArgumentParser(); p.add_argument("rec"); p.add_argument("out"); p.add_argument("--cut", type=float); p.add_argument("--clips"); p.add_argument("--start", type=float, help="where the first clip starts, in its own running time"); p.add_argument("--leave", type=float, help="where the second clip ends"); p.add_argument("--enter", type=float, help="where the second clip starts, in its own running time"); a = p.parse_args()
+    rows, snd, marks = index(a.rec); times = np.array([r[0] for r in rows]); use = [int(x) for x in a.clips.split(",")] if a.clips else sorted(i for k, i in marks if k == "left"); clips = len(use); parts = []
+    for i, c in enumerate(use):
+        t0, v0 = marks["live", c]; t1 = marks["left", c][0]; ready = t0 + SETTLE
+        if i == 0 and a.start: t0 += a.start - v0; v0 = a.start
         if i == 0 and a.cut: t1 = min(t1, t0 + a.cut - v0)
-        elif i and i < clips - 1: t1 = marks["press", i + 1][0] + 0.6   # the R press and the static belong to the clip before
-        parts.append((t0, t1))
+        if i == 1 and a.leave: t1 = min(t1, t0 + a.leave - v0)
+        if i == 1 and a.enter: t0 += a.enter - v0
+        parts.append((t0, t1, ready))
     seq, sound, starts = [], [], []
-    for i, (t0, t1) in enumerate(parts):
-        starts.append(len(seq)); n = round((t1 - t0) * FPS); k = [min(np.searchsorted(times, t0 + j / FPS), len(rows) - 1) for j in range(n)]; seq += [(rows[x][1], rows[x][2] if i else 0) for x in k]
+    for i, (t0, t1, ready) in enumerate(parts):
+        starts.append(len(seq)); n = round((t1 - t0) * FPS); k = [min(np.searchsorted(times, t0 + j / FPS), len(rows) - 1) for j in range(n)]; first = np.searchsorted(times, ready); seq += [(rows[max(x, first)][1], rows[x][2] if i else 0) for x in k]  # hold the first settled picture
         s = snd[rows[k[0]][3]:][:n * SR // FPS].copy(); s = np.pad(s, (0, n * SR // FPS - len(s)))
         f = min(240, len(s) // 2); s[:f] *= np.linspace(0, 1, f); s[-f:] *= np.linspace(1, 0, f)
-        if 0 < i < clips - 1:                            # the hiss of the static, as the videos themselves are being changed
-            h = int((t1 - marks["press", i + 1][0] - 0.05) * SR); rng = np.random.default_rng(i); x = rng.normal(0, 0.09, h); x = np.clip(np.round(x * 24) / 24, -1, 1) * np.clip(np.arange(h) / 300, 0, 1); s[-h:] = s[-h:] * np.linspace(1, 0, h) ** 3 + x
         sound.append(s)
+        if 0 < i < clips - 1:                            # R goes down on the last pictures, then half a second of the recorded static
+            p = marks["press", use[i] + 1][0]; seq[-4:] = [(pic, 256) for pic, _ in seq[-4:]]; seq += [(rows[np.searchsorted(times, p + 0.16 + j / FPS)][1], 256 if j < 2 else 0) for j in range(15)]
+            rng = np.random.default_rng(i); x = rng.normal(0, 0.09, SR // 2); sound.append(np.clip(np.round(x * 24) / 24, -1, 1) * np.clip(np.arange(SR // 2) / 300, 0, 1))
     print("cuts at", [round(x / FPS, 1) for x in starts], "seconds; whole", round(len(seq) / FPS + END, 1))
     z, jobs = WIDE, []
     for i, (pic, keys) in enumerate(seq):
@@ -69,7 +73,7 @@ def main():
         if i < 30: goal = WIDE
         elif i < starts[1]: goal, pace = 1.7, 0.006         # lean in while the setup is spoken
         elif i < starts[1] + 12: goal, pace = CLOSE, 0.0
-        elif len(starts) > 2 and i < starts[2] - 45: goal, pace = CLOSE, 0.03
+        elif i < (starts[2] - 45 if len(starts) > 2 else len(seq) - 70): goal, pace = CLOSE, 0.03
         if i > len(seq) - 70: goal, pace = WIDE, 0.07
         z += (goal - z) * pace; jobs.append((a.rec, pic, keys, z))
     tmp, wav, fade = a.out + ".silent.mp4", a.out + ".wav", int(0.6 * SR)

@@ -43,6 +43,7 @@ Options: `--speed 2` (emulator speed: more speed, more detail), `--fps 30`, `--p
 
 - `make test`: compares every picture on the GBA's screen, pixel by pixel, with what the encoder meant. `./gba-cast --test clip.rgb` does it for your own 240x160 RGB film.
 - `PW=<playwright-core folder> node tools/try.cjs <video file>`: the whole chain in a temporary Chrome, every button by click and by key. YouTube does not start in that automated Chrome.
+- `PW=<playwright-core folder> node tools/tabs.cjs`: with several tabs open, the newest one works and the others step aside.
 
 Measured on an M5 Max: 30 frames a second, about 2 ms to encode a picture, sound about 50 ms behind the picture.
 

@@ -255,8 +255,8 @@ const padButtons = { 0: 'A', 1: 'B', 8: 'Select', 9: 'Start', 12: 'Up', 13: 'Dow
 setInterval(() => { const p = navigator.getGamepads().find((q) => q && q.mapping === 'standard'); for (const [i, n] of Object.entries(padButtons)) hold(n, 'pad', !!(p && p.buttons[i] && p.buttons[i].pressed)); }, 16);
 
 // ---- demo reel (/?reel, with gba-cast --record FILE): flips through these with the R button. The server records the GBA's screen,
-//      its buttons, this tab's sound and the marks posted here; src/reel.py cuts them together ----
-const clips = [['GGJSRFWALTI', 7.1, 17], ['dQw4w9WgXcQ', 42.6, 11], ['jNQXAC9IVRw', 6.2, 5], ['J---aiyznGQ', 9, 5.5], ['FtutLA63Cp8', 40, 6], ['9bZkp7q19f0', 71, 6], ['dQw4w9WgXcQ', 42.6, 7]];
+//      its buttons, this tab's sound and the marks posted here; tools/reel.py cuts them together ----
+const clips = [['GGJSRFWALTI', 6.6, 17], ['dQw4w9WgXcQ', 42.6, 11], ['J---aiyznGQ', 9, 5.5]];
 const mark = (...a) => post('/record', a.join(' '));
 const note = (t) => mark('note', String(t).slice(0, 150)), within = (p, s, why) => Promise.race([p, sleep(s * 1000).then(() => { throw new Error(why); })]);
 async function record() {
@@ -270,6 +270,6 @@ async function record() {
   }
   await sleep(300); await mark('done'); player.toggle(); say('Recorded. You can close this tab.');
 }
-if (reel) { $('url').hidden = document.querySelector('label.file').hidden = true; const b = document.querySelector('form button'); b.textContent = 'Record the demo'; b.style.gridColumn = '1/-1'; say('Press the button and choose this tab. It takes about two and a half minutes, with sound.'); $('form').onsubmit = (e) => { e.preventDefault(); b.disabled = true; b.textContent = 'Working…'; record().catch((x) => { note('stopped: ' + x.name + ' ' + x.message); say(x.name === 'NotAllowedError' ? 'Sharing was cancelled. Press the button and choose this tab.' : x.message, true); b.textContent = 'Try again'; b.disabled = false; }); }; note('page open, picture sharing ' + (window.CropTarget && window.MediaStreamTrackProcessor ? 'supported' : 'NOT supported')); }
+if (reel) { $('url').hidden = document.querySelector('label.file').hidden = true; const b = document.querySelector('form button'); b.textContent = 'Record the demo'; b.style.gridColumn = '1/-1'; say('Press the button and choose this tab. It takes about a minute, with sound.'); $('form').onsubmit = (e) => { e.preventDefault(); b.disabled = true; b.textContent = 'Working…'; record().catch((x) => { note('stopped: ' + x.name + ' ' + x.message); say(x.name === 'NotAllowedError' ? 'Sharing was cancelled. Press the button and choose this tab.' : x.message, true); b.textContent = 'Try again'; b.disabled = false; }); }; note('page open, picture sharing ' + (window.CropTarget && window.MediaStreamTrackProcessor ? 'supported' : 'NOT supported')); }
 </script>
 </html>
