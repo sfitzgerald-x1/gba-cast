@@ -258,7 +258,7 @@ setInterval(() => { const p = navigator.getGamepads().find((q) => q && q.mapping
 
 // ---- demo reel (/?reel, with gba-cast --record FILE): flips through these with the R button. The server records the GBA's screen,
 //      its buttons, this tab's sound and the marks posted here; tools/reel.py cuts them together ----
-const clips = [['GGJSRFWALTI', 6.6, 12], ['kPNE6AXBZuo', 6.1, 13], ['4JkIs37a2JE', 43, 18], ['dQw4w9WgXcQ', 42.6, 11], ['J---aiyznGQ', 9, 7]];
+const clips = [['4JkIs37a2JE', 6, 10], ['kPNE6AXBZuo', 6.1, 13], ['GGJSRFWALTI', 6.6, 12], ['dQw4w9WgXcQ', 42.6, 11], ['J---aiyznGQ', 9, 7]];
 const mark = (...a) => post('/record', a.join(' '));
 const note = (t) => mark('note', String(t).slice(0, 150)), within = (p, s, why) => Promise.race([p, sleep(s * 1000).then(() => { throw new Error(why); })]);
 async function record() {

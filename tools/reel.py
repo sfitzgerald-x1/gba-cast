@@ -1,7 +1,7 @@
 """Turn a --record file into the demo video: the recorded GBA screen, sound and button presses, drawn on token-boy's console.
 usage: python reel.py recording.rec out.mp4 [--clips 0,1] [--trim CLIP:FROM:TO] [--ending cover|tape|title|gba|page] [--play 1,3]
 The camera stays still on the whole console. Every change of clip is an R press and half a second of the recorded static.
-The page ending backs out from the console to the web page (docs/web-page.html), pastes a link there, which plays the first of --play, and drops in a file, which plays the second.
+The page ending backs out from the console to the web page (docs/web-page.html), pastes a link there, which plays the first of --play, and, if there is a second, drops in a file, which plays that.
 Needs token-boy next to this folder, Pillow, numpy and ffmpeg."""
 import argparse, os, struct, subprocess, sys, tempfile, types
 from multiprocessing import Pool
@@ -87,7 +87,7 @@ def level(s, goal=-15.5):
 
 def main():
     p = argparse.ArgumentParser(); p.add_argument("rec"); p.add_argument("out"); p.add_argument("--clips", help="recorded clips to show, in order"); p.add_argument("--trim", action="append", default=[], help="CLIP:FROM:TO in the clip's own running time")
-    p.add_argument("--ending", default="cover", choices=("cover", "tape", "title", "gba", "page")); p.add_argument("--play", help="the two clips played on the page"); a = p.parse_args()
+    p.add_argument("--ending", default="cover", choices=("cover", "tape", "title", "gba", "page")); p.add_argument("--play", help="one or two clips played on the page"); a = p.parse_args()
     rows, snd, marks = index(a.rec); times = np.array([r[0] for r in rows]); at = np.array([r[3] for r in rows]); trim = {int(c): (float(x), float(y)) for c, x, y in (t.split(":") for t in a.trim)}
     use = [int(x) for x in a.clips.split(",")] if a.clips else sorted(i for k, i in marks if k == "left")
     fresh = np.array([i for i, r in enumerate(rows) if r[1] and (i == 0 or r[1] != rows[i - 1][1])])
@@ -110,10 +110,11 @@ def main():
         else: pics, s = static(i + 1); jobs += [(draw, a.rec, x, R if j < 4 else 0) for j, x in enumerate(pics)]; sound.append(s)
     cuts.append(round(len(jobs) / FPS, 2)); box = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
     if a.ending == "page":
-        endings.page_states(box.name); go = round((endings.PLAY + .1) * FPS); show = [None] * go; q = endings.jingle(go / FPS + .5, True)[:go * SR // FPS]; q[-960:] *= np.linspace(1, 0, 960); k = endings.tick(); sound.append(q)
+        endings.page_states(box.name); go = round((endings.PLAY + .1) * FPS); show = [None] * go; drop = 1e9; q = endings.jingle(go / FPS + .5, True)[:go * SR // FPS]; q[-960:] *= np.linspace(1, 0, 960); k = endings.tick(); sound.append(q)
         for t in (endings.CLICK, endings.PLAY): q[int(t * SR):][:len(k)] += k
         for i, c in enumerate(int(x) for x in a.play.split(",")):
-            drop = len(show) / FPS; (st, h), (pics, s) = static(len(use) + 1 + i), clip(c); show += st + pics; sound += [h, s]
+            if i: drop = len(show) / FPS
+            (st, h), (pics, s) = static(len(use) + 1 + i), clip(c); show += st + pics; sound += [h, s]
         f = int(.8 * SR); s[-f:] *= np.linspace(1, 0, f); jobs += [(on_page, box.name, i / FPS, a.rec, x, drop) for i, x in enumerate(show)]
     else:
         n, f, s = {"cover": (3, endings.cover, np.zeros(3 * SR)), "tape": (3, endings.tape, endings.tape_sound()), "title": (3, endings.full, endings.jingle(3)), "gba": (3.5, on_gba, endings.jingle(3.5))}[a.ending]; jobs += [(f, i) for i in range(int(n * FPS))]; sound.append(s)

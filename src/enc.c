@@ -16,7 +16,7 @@ static u16 col[NP][16];
 static u8 cur[NT][64], curPal[NT];
 static int R[NT][64], G[NT][64], B[NT][64], fl[NT][NP], d0[NT];
 static struct { int pal[TOP], err[TOP][5]; u8 idx[TOP][5][64], set[TOP][5][16]; } cand[NT];
-static int started, since; static double floorAt; static u8 prevY[H][W];
+static int started, since, owed, rest; static double floorAt; static u8 prevY[H][W];
 
 static inline int ex(int c) { return c << 3 | c >> 2; }
 static inline u16 pack(int r, int g, int b) { return (r * 31 + 127) / 255 | (g * 31 + 127) / 255 << 5 | (b * 31 + 127) / 255 << 10; }
@@ -63,6 +63,10 @@ static void train(int warm) {
     for (int p = 0; p < NP; p++) { col[p][0] = sh; for (int c = 1; c < 16; c++) col[p][c] = pack(pr[p][c], pg[p][c], pb[p][c]); }
     loadCol();
 }
+static int better(double now_, double by) { // fresh colours, kept only if they fit the picture clearly better than the present ones
+    static u16 was[NP][16]; memcpy(was, col, sizeof col); train(0); double f = floors(); if (f < by * now_ - .5) { floorAt = f; return 1; }
+    memcpy(col, was, sizeof col); loadCol(); floors(); return 0;
+}
 static void reduce(int t, int r) { // drop the least useful colour until 8, 4, 2 and 1 remain
     int p = cand[t].pal[r], alive[16], n = 0, tab[16][64], cnt[16] = {0};
     for (int k = 0; k < 64; k++) cnt[near(p, R[t][k], G[t][k], B[t][k]) & 15]++;
@@ -81,7 +85,7 @@ static void reduce(int t, int r) { // drop the least useful colour until 8, 4, 2
         cand[t].err[r][m] = e; for (int a = 0; a < 16; a++) cand[t].set[r][m][a] = alive[a < n ? a : 0];
     }
 }
-void enc_init(void) { started = since = 0; memset(cur, 0, sizeof cur); memset(curPal, 0, sizeof curPal); memset(col, 0, sizeof col); loadCol(); }
+void enc_init(void) { started = since = owed = rest = 0; memset(cur, 0, sizeof cur); memset(curPal, 0, sizeof curPal); memset(col, 0, sizeof col); loadCol(); }
 void enc_shown(u16 o[H][W]) { for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { int t = y / 8 * 30 + x / 8, c = cur[t][(y & 7) * 8 + (x & 7)]; o[y][x] = c ? col[curPal[t]][c] : col[0][0]; } }
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec * 1e-6; }
 
@@ -90,8 +94,9 @@ int enc_frame(const u8 *rgb, int cap, u8 *out, EncStats *st) {
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { const u8 *p = rgb + (y * W + x) * 3; int t = y / 8 * 30 + x / 8, k = (y & 7) * 8 + (x & 7), l = (p[0] * 77 + p[1] * 150 + p[2] * 29) >> 8;
         R[t][k] = p[0]; G[t][k] = p[1]; B[t][k] = p[2]; diff += abs(l - prevY[y][x]); prevY[y][x] = l; }
     diff /= W * H;
-    double f = started ? floors() : 0; int cut = !started || (diff > 28 && since > 3);
-    if (cut || (since >= 8 && f > 1.25 * floorAt + 1.5)) { train(!cut); floorAt = floors(); newPal = 1; since = 0; started = 1; }
+    double f = started ? floors() : 0; if (started && diff > 28) owed = 1; int cut = !started || (owed && since > 3); // a change of scene too soon after the last one is owed new colours
+    if (cut || (since >= 8 && f > 1.25 * floorAt + 1.5)) { train(!cut); f = floorAt = floors(); newPal = 1; since = owed = 0; started = 1; rest = 8; }
+    else if (since >= rest) { newPal = better(f, .7); rest = newPal ? 8 : rest < 60 ? rest * 2 : rest; since = 0; } // the first picture of a scene can be a poor guide, so look again, ever less often
     since++;
     PAR(
         int e = 0, q = curPal[t]; for (int k = 0; k < 64; k++) { int c = cur[t][k], x = R[t][k] - pr[q][c], y = G[t][k] - pg[q][c], z = B[t][k] - pb[q][c]; e += x * x + y * y + z * z; }
