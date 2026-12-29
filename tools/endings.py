@@ -15,7 +15,7 @@ def cover(i): return Image.open(HERE + "/../assets/cover.webp").convert("RGB").t
 def words(secs):
     big, small = Image.new("L", (1920, 1080)), Image.new("L", (1920, 1080)); b, s = ImageDraw.Draw(big), ImageDraw.Draw(small); f, g = font("Andale Mono", 330), font("Andale Mono", 84)
     b.text((960, 500), "GBA-CAST", 255, f, "mm", stroke_width=9); w = dict(fill=255, font=g, stroke_width=2)
-    s.text((150, 190), "PLAY", anchor="ls", **w); s.polygon([(385, 132), (385, 190), (440, 161)], fill=255); s.text((1770, 190), "CH 03", anchor="rs", **w); s.text((150, 940), f"SP 0:00:{secs:02d}", anchor="ls", **w); s.text((1770, 940), "DEC. 29 1996", anchor="rs", **w)
+    s.text((150, 190), "PLAY", anchor="ls", **w); s.polygon([(385, 132), (385, 190), (440, 161)], fill=255); s.text((1770, 190), "CH 03", anchor="rs", **w); s.text((150, 940), f"SP 0:00:{secs:02d}", anchor="ls", **w); s.text((1770, 940), "DEC. 29 2001", anchor="rs", **w)
     s.text((960, 730), "LIVE VIDEO AND SOUND ON A GBA", 255, font("Andale Mono", 72), "ms", stroke_width=1)
     return [np.asarray(x, "f4") / 255 for x in (big, small)]
 
@@ -69,7 +69,7 @@ def title(i, W=320, H=180):
     glint = np.abs(xx + yy * .6 - (t * 420 - 60)) < 9; fill[glint] = 255; g.paste(Image.fromarray(fill), (0, 0), m)
     def line(text, v, c):
         q = Image.new("1", (W, 20)); ImageDraw.Draw(q).text((4, 0), text, 1, F); a, _, z, _ = q.getbbox(); left = mid - (z - a) // 2; d.rectangle((left - 5, v, left + z - a + 4, v + 13), fill=(24, 8, 48)); d.text((left - a + 4, v), text, c, F)
-    F = font("Verdana Bold", 10); line("HANDHELD TELEVISION", b[3] + 11, (255, 255, 255)); line("1996   1 PLAYER" if small else "1996 GBA-CAST   240 X 160   1 PLAYER", H - 17, (200, 200, 248))
+    F = font("Verdana Bold", 10); line("HANDHELD TELEVISION", b[3] + 11, (255, 255, 255)); line("2001   1 PLAYER" if small else "2001 GBA-CAST   240 X 160   1 PLAYER", H - 17, (200, 200, 248))
     if (t % 1) < .65: line("PRESS START", H - 38, (255, 240, 96))
     return g
 
@@ -90,10 +90,11 @@ def jingle(secs, go_on=False):
     return np.convolve(out, np.ones(4) / 4, "same")
 
 
-# --- the web page: the title screen on the GBA, the camera backs out to the page around it, a link is pasted and plays ---
+# --- the web page: the title screen on the GBA, the camera backs out to the page around it, a link is pasted
+#     and plays, then a file is dropped in and plays ---
 SPOT = (100, 492, 2320, 1305)   # where the demo's console picture sits on the page, drawn at twice the video's size
-ZOOM, CLICK, PASTE, PLAY, FILE = (1.5, 3.2), 4.0, 4.45, 5.35, 7.6      # seconds
-WAY = [(3.0, 1500, 1130), (3.8, 1390, 474), (4.75, 1400, 476), (5.2, 1560, 566), (6.5, 1572, 578), (7.45, 1640, 752)]
+ZOOM, CLICK, PASTE, PLAY = (1.5, 3.2), 4.0, 4.45, 5.35      # seconds
+WAY = [(3.0, 1500, 1130), (3.8, 1390, 474), (4.75, 1400, 476), (5.2, 1560, 566), (6.6, 1572, 578), (7.4, 1700, 960)]   # then, before `drop`: out of the window and back with a file
 ease = lambda x: (lambda v: v * v * v * (v * (6 * v - 15) + 10))(min(1, max(0, x)))
 
 
@@ -104,21 +105,23 @@ def page_states(folder):
         try: subprocess.run([cover.CHROME, "--headless=new", f"--user-data-dir={folder}/{name}", "--no-first-run", "--hide-scrollbars", "--force-device-scale-factor=2", "--window-size=1920,1080", "--screenshot=" + out, f"file://{os.path.realpath(HERE)}/../docs/web-page.html#bare{name}"], stderr=subprocess.DEVNULL, timeout=40)
         except subprocess.TimeoutExpired: pass
         Image.open(out).convert("RGB").save(out)
-    with cf.ThreadPoolExecutor(3) as t: list(t.map(shot, ("idle", "focus", "pasted", "press", "playing", "file")))
+    with cf.ThreadPoolExecutor(3) as t: list(t.map(shot, ("idle", "focus", "pasted", "press", "playing", "over", "dropped")))
 
 
-def page_state(t): return "idle" if t < CLICK else "focus" if t < PASTE else "pasted" if t < PLAY else "press" if t < PLAY + .16 else "playing" if t < FILE else "file"
+def page_state(t, drop): return "idle" if t < CLICK else "focus" if t < PASTE else "pasted" if t < PLAY else "press" if t < PLAY + .16 else "playing" if t < drop - .75 else "over" if t < drop else "dropped"
 
 
 KEEP = {}
-def on_page(folder, t, gba):
+def on_page(folder, t, gba, drop):
     """The page at t seconds with the console picture `gba` on it, through the camera."""
-    n = page_state(t); x, y, w, h = SPOT
+    n = page_state(t, drop); x, y, w, h = SPOT
     if n not in KEEP: KEEP[n] = Image.open(f"{folder}/{n}.png").convert("RGB")
     if "mask" not in KEEP: m = np.minimum(np.minimum.outer(np.arange(h), np.full(w, 9999)), np.arange(w)[None]); m = np.minimum(m, m[::-1, ::-1]); KEEP["mask"] = Image.fromarray(np.clip(m * 8, 0, 255).astype("u1"))
     e = ease((t - ZOOM[0]) / (ZOOM[1] - ZOOM[0])); W = w * (3840 / w) ** e; k = (W - w) / (3840 - w); im = KEEP[n].copy(); im.paste(gba.resize((w, h), Image.LANCZOS), (x, y), KEEP["mask"] if e else None)
     if t > WAY[0][0]:
-        i = max(j for j in range(len(WAY)) if WAY[j][0] <= t); a, b = WAY[i], WAY[min(i + 1, len(WAY) - 1)]; v = ease((t - a[0]) / (b[0] - a[0])) if b[0] > a[0] else 0; cx, cy = 2 * (a[1] + (b[1] - a[1]) * v), 2 * (a[2] + (b[2] - a[2]) * v)
+        way = WAY + [(drop - 3.1, 1700, 960), (drop - 2.4, 1960, 1120), (drop - 2.0, 1960, 1120), (drop - .5, 1540, 742), (drop + 1.2, 1542, 744), (drop + 2.1, 1700, 960)]; i = max(j for j in range(len(way)) if way[j][0] <= t); a, b = way[i], way[min(i + 1, len(way) - 1)]; v = ease((t - a[0]) / (b[0] - a[0])) if b[0] > a[0] else 0; cx, cy = 2 * (a[1] + (b[1] - a[1]) * v), 2 * (a[2] + (b[2] - a[2]) * v)
+        if drop - 2.2 < t < drop:
+            q = ImageDraw.Draw(im, "RGBA"); f = ImageFont.truetype("/System/Library/Fonts/SFNS.ttf", 44); wd = q.textlength("keyboard-cat.mp4", f); q.rounded_rectangle((cx + 30, cy + 40, cx + 160 + wd, cy + 140), 24, (109, 77, 255, 235), (255, 255, 255, 255), 4); q.polygon([(cx + 66, cy + 66), (cx + 66, cy + 114), (cx + 106, cy + 90)], fill=(255, 255, 255)); q.text((cx + 128, cy + 90), "keyboard-cat.mp4", (255, 255, 255), f, "lm")
         z = 5.2 if min(abs(t - CLICK - .06), abs(t - PLAY - .08)) < .08 else 5.8; ImageDraw.Draw(im).polygon([(cx + z * px, cy + z * py) for px, py in ((0, 0), (0, 16.5), (3.9, 12.9), (6.4, 18.6), (9, 17.5), (6.5, 11.9), (11.8, 11.7))], fill=(12, 12, 14), outline=(255, 255, 255), width=5)
     return im.resize((1920, 1080), Image.LANCZOS, (x * (1 - k), y * (1 - k), x * (1 - k) + W, y * (1 - k) + W * 9 / 16)).tobytes()
 

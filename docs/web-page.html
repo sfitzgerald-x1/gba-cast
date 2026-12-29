@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- The page shown at the end of the demo video: a design for the public page, drawn at 1920 x 1080. Not wired up.
-     States for the video: #focus #pasted #press #playing #file ; add "bare" to leave the console out. -->
+     States for the video: #focus #pasted #press #playing #over #dropped ; add "bare" to leave the console out. -->
 <html lang="en"><meta charset="utf-8"><title>GBA-Cast</title>
 <style>
   * { box-sizing: border-box; margin: 0; }
@@ -18,7 +18,7 @@
   .file { height: 124px; border-radius: 14px; border: 3px dashed #55525f; display: grid; place-content: center; text-align: center; font-weight: 600; font-size: 29px; line-height: 1.35; } .file small { font-weight: 400; font-size: 23px; color: #a19fae; }
   .note { margin-top: 28px; font-size: 22px; color: #a19fae; }
   .focus .field, .pasted .field, .press .field { border-color: #9a84ff; box-shadow: 0 0 0 5px #6d4dff66; } .pasted .field, .press .field, .playing .field, .file-on .field { color: #fff; }
-  .press .button { background: #4f34cc; transform: scale(.975); } .file-on .file { border-color: #9a84ff; background: #6d4dff33; }
+  .press .button { background: #4f34cc; transform: scale(.975); } .dropped .file { border-style: solid; border-color: #9a84ff; } .file-on .file { border-color: #9a84ff; background: #6d4dff33; }
 </style>
 <div class="window"><div class="bar"><i></i><i></i><i></i><span>GBA-Cast</span></div></div>
 <img src="../assets/shell.webp" alt="A purple Game Boy Advance">
@@ -27,8 +27,9 @@
   <div class="or">or</div><div class="file">Open a video file<small>or drop one here</small></div>
   <p class="note">Files stay on your computer. Nothing is uploaded.</p></main>
 <script>
-  const h = location.hash; document.body.className = h.includes('file') ? 'file-on' : h.replace(/#|bare/g, '');
+  const h = location.hash; document.body.className = h.includes('over') ? 'file-on' : h.replace(/#|bare/g, '');
   if (h.includes('bare')) document.querySelector('img').remove();
-  if (/pasted|press|playing|file/.test(h)) document.querySelector('.field').textContent = 'youtube.com/watch?v=J---aiyznGQ';
+  if (/pasted|press|playing|over/.test(h)) document.querySelector('.field').textContent = 'youtube.com/watch?v=dQw4w9WgXcQ';
+  if (h.includes('dropped')) document.querySelector('.file').innerHTML = 'keyboard-cat.mp4<small>Playing on the GBA</small>';
   if (h.includes('focus')) document.querySelector('.field').innerHTML = '<span style="border-left:3px solid #fff"></span>';
 </script></html>
