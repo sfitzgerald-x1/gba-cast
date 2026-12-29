@@ -69,9 +69,7 @@ def main():
     ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "1920x1080", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-crf", "21", "-preset", "medium", "-pix_fmt", "yuv420p", tmp], stdin=subprocess.PIPE)
     with Pool(6) as p:
         for f in p.imap(draw, jobs, 8): ff.stdin.write(f)
-    ink, dim = (240, 238, 250), (160, 156, 190)
-    c = D.card([("gba-cast", 130, ink), ("Live video and sound on a Game Boy Advance", 60, dim), ("240 x 160 at 30 frames a second, in an emulator", 60, dim)], 1 / D.FPS)[0]
-    c = Image.frombytes("RGB", (W, H), c).resize((1920, 1080), Image.LANCZOS).tobytes()
+    c = Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../assets/cover.webp")).convert("RGB").tobytes()  # drawn by cover.py
     for _ in range(int(END * FPS)): ff.stdin.write(c)
     ff.stdin.close(); code = ff.wait(); s = np.concatenate(sound); s[-fade:] *= np.linspace(1, 0, fade); s = np.pad(s, (0, int(END * SR)))
     with wave.open(wav, "wb") as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes((np.clip(s, -1, 1) * 32767).astype("<i2").tobytes())
