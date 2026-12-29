@@ -67,21 +67,24 @@ static void recordMark(const char *k) {
     if (!recMarks) recMarks = recOpen(".marks"); fprintf(recMarks, "%.4f %s\n", t, k); fflush(recMarks);
     if (!strcmp(k, "on")) recOn = 1; if (!strcmp(k, "done")) recDone = 1; if (!strncmp(k, "fail", 4)) { recOn = 0; printf("recording: %s\n", k); } pthread_mutex_unlock(&recm);
 }
+static atomic_uint newest, newestScreen; // the latest tab takes over: Chrome allows six connections to a site, and every open tab holds two
 static void events(int fd) {
+    unsigned me = ++newest;
     static const char *name[10] = {"A", "B", "Select", "Start", "Right", "Left", "Up", "Down", "R", "L"};
     const char *h = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\n\r\n: hello\n\n"; if (sendAll(fd, h, strlen(h))) return;
     unsigned old = keys; double beat = now(), held = 0;
-    while (!quit) { unsigned k = keys, hit = k & ~old; char b[64];
+    while (!quit) { if (me != newest) { sendAll(fd, "event: moved\ndata: x\n\n", 22); return; }
+        unsigned k = keys, hit = k & ~old; char b[64];
         if (hit) held = now() + .4; else if ((k & 0xF0) && k == old && now() > held) hit = k & 0xF0, held = now() + .15; // held directions repeat
         old = k;
         for (int i = 0; i < 10; i++) if (hit >> i & 1) { int n = snprintf(b, sizeof b, "data: %s\n\n", name[i]); if (sendAll(fd, b, n)) return; }
         if (now() - beat > 1) { char s[256]; pthread_mutex_lock(&stm); int m = st.n ? st.n : 1; static long lp; static int ln; int n = snprintf(s, sizeof s, "event: stats\ndata: {\"psnr\":%.1f,\"ms\":%.1f,\"kb\":%.1f,\"lat\":%.0f,\"shown\":%u}\n\n", st.psnr / m, st.ms / m, st.bytes / m / 1000, st.nlat ? st.lat / st.nlat * 1000 : 0, (unsigned)acked); (void)lp; (void)ln; pthread_mutex_unlock(&stm); beat = now(); if (sendAll(fd, s, n)) return; }
         usleep(4000); }
 }
-static void screen(int fd) { // always the newest picture; repeats once a second so a closed page is noticed
+static void screen(int fd) { unsigned me = ++newestScreen; // always the newest picture; repeats once a second so a closed page is noticed
     const char *h = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"; if (sendAll(fd, h, strlen(h))) return;
     int buf = W * H * 4; setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &buf, sizeof buf); uint8_t *b = malloc(buf); unsigned last = 0; double at = 0;
-    while (!quit) { pthread_mutex_lock(&scm); int go = scrSeq && (scrSeq != last || now() - at > 1); if (go) memcpy(b, scr, buf), last = scrSeq; pthread_mutex_unlock(&scm);
+    while (!quit && me == newestScreen) { pthread_mutex_lock(&scm); int go = scrSeq && (scrSeq != last || now() - at > 1); if (go) memcpy(b, scr, buf), last = scrSeq; pthread_mutex_unlock(&scm);
         if (!go) usleep(2000); else { at = now(); if (sendAll(fd, b, buf)) break; } }
     free(b);
 }
@@ -102,7 +105,7 @@ static void *client(void *a) {
         else if (!strncmp(h, "GET /shell.webp ", 16)) reply(fd, "200 OK", "image/webp", shell_webp, shell_webp_len);
         else if (!strncmp(h, "POST /record ", 13) && origin && recPath && len < 200) { char k[200] = {0}; memcpy(k, b + head, len); recordMark(k); reply(fd, "200 OK", "text/plain", "ok", 2); }
         else if (!strncmp(h, "POST /sound ", 12) && origin && len < 16384) { static __thread int16_t t[8192]; memcpy(t, b + head, len); gba_sound(t, len / 2); reply(fd, "200 OK", "text/plain", "ok", 2); }
-        else if (!strncmp(h, "GET /events ", 12)) { events(fd); webHeld = 0; goto out; }
+        else if (!strncmp(h, "GET /events ", 12)) { unsigned n = newest + 1; events(fd); if (n == newest) webHeld = 0; goto out; }
         else if (!strncmp(h, "GET /screen ", 12)) { screen(fd); goto out; }
         else if (!strncmp(h, "POST /keys ", 11) && origin && len < 8) { char k[8] = {0}; memcpy(k, b + head, len); unsigned v = atoi(k) & 0x3FF; webHit |= v & ~webHeld; webHeld = v; reply(fd, "200 OK", "text/plain", "ok", 2); }
         else if (!strncmp(h, "POST /frame ", 12) && origin && len == W * H * 4) {
