@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; media-src blob:; base-uri 'none'; form-action 'none'">
+<title>GBA-Cast</title>
+<link rel="icon" href="title.png">
+<link rel="stylesheet" href="gba-cast.css"><link rel="stylesheet" href="page.css">
+<main>
+  <div id="gba"></div>
+  <section>
+    <h1>GBA-Cast</h1>
+    <p class="lead">Watch any video on a Game Boy Advance.</p>
+    <label class="file"><span id="name">Open a video file</span><small id="hint">or drop one here</small><input id="file" type="file" accept="video/*,.mkv"></label>
+    <div id="controls" hidden><button id="play" type="button">Pause</button><input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="Position"><span id="time"></span></div>
+    <p id="status" role="status">Starting the GBA…</p>
+    <details><summary>Buttons and keys</summary><dl><dt>A <kbd>X</kbd></dt><dd>play or pause</dd><dt>B <kbd>Z</kbd></dt><dd>mute</dd><dt>Left, Right <kbd>←</kbd> <kbd>→</kbd></dt><dd>skip 10 seconds</dd><dt>Up, Down <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>volume</dd><dt>L, R <kbd>A</kbd> <kbd>S</kbd></dt><dd>skip a minute</dd><dt>Start <kbd>Enter</kbd></dt><dd>open a file, or from the beginning</dd><dt>Select <kbd>Backspace</kbd></dt><dd>fit or fill the screen</dd></dl></details>
+  </section>
+</main>
+<footer>Runs on the <a href="https://mgba.io">mGBA</a> emulator 0.11.0, unchanged (<a href="https://github.com/mgba-emu/mgba/tree/0.11.0">source</a>, <a href="https://www.mozilla.org/MPL/2.0/">MPL 2.0</a>). Console picture generated with GPT. Not affiliated with or endorsed by Nintendo.</footer>
+<script type="module" src="page.js"></script>
+</html>
