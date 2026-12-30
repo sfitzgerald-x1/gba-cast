@@ -54,5 +54,14 @@ Measured on an M5 Max: 30 frames a second, about 2 ms to encode a picture, sound
 - `tools/reel.py` cuts a demo video from `--record`; it borrows drawing code from [token-boy](https://github.com/sfitzgerald-x1/token-boy), expected next to this folder.
 - `tools/cover.py` draws the box cover (`assets/cover.webp`), one of the endings `reel.py --ending` offers; `tools/endings.py` draws the others.
 
-MIT licensed. [mGBA](https://github.com/mgba-emu/mgba) (MPL 2.0) is fetched by `./setup`, not included. The console picture was generated with GPT.
+## In the browser, without the Mac program
+
+`web/` is the same encoder, ROM and emulator as WebAssembly: a page that plays a video file on the GBA with nothing uploaded. It is kept built. To try it:
+
+    cd web && python3 -m http.server 8899     # then open http://localhost:8899
+
+Only Chrome on a Mac has been tested. To put it on a site, serve the folder over HTTPS with `.wasm` as `application/wasm`; the call is described at the top of `web/gba-cast.js`. To rebuild it, clone
+[emsdk](https://github.com/emscripten-core/emsdk) into `third_party/emsdk`, run `./emsdk install 7.0.5 && ./emsdk activate 7.0.5` there, then `make web`.
+
+MIT licensed. [mGBA](https://github.com/mgba-emu/mgba) (MPL 2.0) is fetched by `./setup`; `web/gba.wasm` contains it, built unchanged from its 0.11.0 release. The console picture was generated with GPT.
 Not affiliated with or endorsed by Nintendo; Game Boy Advance is its trademark.

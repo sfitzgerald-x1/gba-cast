@@ -1,0 +1,16 @@
+/* The console. Give the element a width; everything inside follows. */
+.gba-cast { position: relative; aspect-ratio: 1536/940; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+.gba-cast > img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.gba-cast > canvas { position: absolute; left: 28.2552%; top: 24.8936%; width: 42.9688%; aspect-ratio: 3/2; background: #050506; }
+.gba-cast .cap { position: absolute; background-repeat: no-repeat; pointer-events: none; transition: transform .05s; visibility: hidden; }
+.gba-cast .cap.down { visibility: visible; filter: brightness(.66); transform: scale(.955); }
+.gba-cast .cap.flat.down { transform: none; }
+.gba-cast .cap.pad.down { filter: brightness(.86); }
+.gba-cast .cap[data-d=Up] { transform: perspective(300px) rotateX(11deg); }
+.gba-cast .cap[data-d=Down] { transform: perspective(300px) rotateX(-11deg); }
+.gba-cast .cap[data-d=Left] { transform: perspective(300px) rotateY(-11deg); }
+.gba-cast .cap[data-d=Right] { transform: perspective(300px) rotateY(11deg); }
+.gba-cast button { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 50%; touch-action: none; }
+.gba-cast button.bar { border-radius: 14px; }
+.gba-cast button:focus-visible { outline: 3px solid #c3bcff; }
+@media (prefers-reduced-motion: reduce) { .gba-cast .cap { transition: none; } }
