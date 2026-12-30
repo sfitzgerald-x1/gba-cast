@@ -2,7 +2,7 @@
 
 Plays video, picture and sound, on an emulated Game Boy Advance: 240x160 at 30 frames a second, live, through the console's link port.
 
-![The page: a Game Boy Advance playing a video](docs/img/page.png)
+![A Game Boy Advance showing GBA-Cast's title screen](docs/img/title.jpg)
 
     ./setup        # once: builds mGBA here (macOS, Homebrew)
     ./gba-cast
